@@ -2194,10 +2194,10 @@
       <div class="form-section">
         <div class="form-section-label">אמצעי תשלום</div>
         <div class="payment-options">
-          <div class="payment-card selected" onclick="selectPayment('card')" id="pay-card">
+          <div class="payment-card selected" onclick="selectPayment('bit')" id="pay-bit">
             <div class="pay-icon">◈</div>
-            <div class="pay-label">אשראי</div>
-            <div class="pay-sub">תשלום מאובטח</div>
+            <div class="pay-label">ביט / פייבוקס</div>
+            <div class="pay-sub">לפני המשלוח</div>
           </div>
           <div class="payment-card" onclick="selectPayment('cash')" id="pay-cash">
             <div class="pay-icon">◇</div>
@@ -2207,21 +2207,15 @@
         </div>
 
         <div class="credit-fields show" id="credit-fields">
-          <div class="form-field">
-            <label>מספר כרטיס</label>
-            <input type="text" id="f-card" placeholder="•••• •••• •••• ••••" maxlength="19">
-          </div>
-          <div class="form-row">
-            <div class="form-field">
-              <label>תוקף</label>
-              <input type="text" id="f-expiry" placeholder="MM/YY" maxlength="5">
-            </div>
-            <div class="form-field">
-              <label>CVV</label>
-              <input type="text" id="f-cvv" placeholder="•••" maxlength="4">
-            </div>
-          </div>
+          <p class="delivery-note">
+            <span class="delivery-note-mark">N°</span>
+            אחרי שנאשר את ההזמנה נשלח לך בוואטסאפ בקשת תשלום. משלמים בביט או בפייבוקס למספר <strong>054-2660141</strong>, עם מספר ההזמנה, והמשלוח יוצא אחרי התשלום.
+          </p>
         </div>
+        <p class="delivery-note">
+          <span class="delivery-note-mark">18+</span>
+          המכירה מגיל 18 בלבד. במסירה נבקש להציג תעודה מזהה.
+        </p>
       </div>
 
       <div class="order-summary" id="order-summary"></div>
@@ -2235,6 +2229,7 @@
         <div class="modal-mark">— הזמנה התקבלה</div>
         <h2>תודה <em>רבה.</em></h2>
         <p>קיבלנו את ההזמנה ונחזור אליך תוך כמה דקות לאישור.</p>
+        <p id="pay-instr"></p>
         <p>נתראה בדלת.</p>
         <p style="margin-top: 24px; color: var(--gold); font-family: 'Italiana', serif; letter-spacing: 0.2em;" id="order-id"></p>
         <button class="submit-order-btn" onclick="closeCheckout()" style="margin-top: 32px;">סגור</button>
@@ -2328,7 +2323,8 @@ const cocktails = [
 
 let cart = [];
 let selectedSize = {};
-let selectedPayment = 'card';
+let selectedPayment = 'bit';
+const PAY_PHONE = '054-2660141';
 let selectedDeliveryDate = null; // ISO date string YYYY-MM-DD
 let selectedDeliveryTime = 15; // hour 13-18
 let calendarViewDate = new Date(); // which month is currently displayed
@@ -2738,9 +2734,9 @@ function escapeForSummary(s) {
 
 function selectPayment(method) {
   selectedPayment = method;
-  document.getElementById('pay-card').classList.toggle('selected', method === 'card');
+  document.getElementById('pay-bit').classList.toggle('selected', method === 'bit');
   document.getElementById('pay-cash').classList.toggle('selected', method === 'cash');
-  document.getElementById('credit-fields').classList.toggle('show', method === 'card');
+  document.getElementById('credit-fields').classList.toggle('show', method === 'bit');
 }
 
 async function submitOrder() {
@@ -2759,16 +2755,6 @@ async function submitOrder() {
   if (!selectedDeliveryDate) {
     alert('אנא בחר מועד אספקה');
     return;
-  }
-
-  if (selectedPayment === 'card') {
-    const card = document.getElementById('f-card').value.replace(/\s/g, '');
-    const expiry = document.getElementById('f-expiry').value.trim();
-    const cvv = document.getElementById('f-cvv').value.trim();
-    if (card.length < 13 || !expiry || !cvv) {
-      alert('אנא מלא את פרטי האשראי');
-      return;
-    }
   }
 
   // Show loading state on button
@@ -2804,7 +2790,7 @@ async function submitOrder() {
       size: i.size, qty: i.qty, price: i.price,
       lineTotal: i.price * i.qty
     })),
-    payment: { method: selectedPayment },
+    payment: { method: selectedPayment, paid: false },
     promo: promoDiscount > 0 ? {
       type: 'second_cocktail_15',
       label: 'הקוקטייל השני בהנחת 15%',
@@ -2838,6 +2824,9 @@ async function submitOrder() {
   document.getElementById('checkout-form-view').style.display = 'none';
   document.getElementById('checkout-success-view').style.display = 'block';
   document.getElementById('order-id').textContent = `Order ID · ${orderId}`;
+  document.getElementById('pay-instr').textContent = selectedPayment === 'bit'
+    ? `לתשלום: ${finalTotal} ₪ בביט או בפייבוקס למספר ${PAY_PHONE}, עם מספר ההזמנה ${orderId}. נשלח לך גם תזכורת בוואטסאפ.`
+    : `לתשלום: ${finalTotal} ₪ במזומן בעת המסירה.`;
 
   // Reset button
   submitBtn.textContent = originalText;
@@ -2849,15 +2838,6 @@ async function submitOrder() {
 }
 
 document.addEventListener('input', function(e) {
-  if (e.target.id === 'f-card') {
-    let v = e.target.value.replace(/\s/g, '').replace(/[^0-9]/g, '');
-    e.target.value = v.match(/.{1,4}/g)?.join(' ') || '';
-  }
-  if (e.target.id === 'f-expiry') {
-    let v = e.target.value.replace(/[^0-9]/g, '');
-    if (v.length >= 2) v = v.slice(0,2) + '/' + v.slice(2,4);
-    e.target.value = v;
-  }
   if (e.target.id === 'time-slider') {
     updateTimeDisplay();
     renderOrderSummary();
