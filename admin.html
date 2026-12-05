@@ -239,7 +239,7 @@
   .admin-content { padding: 32px 40px; max-width: 1400px; margin: 0 auto; }
   .stats-row {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     gap: 1px;
     margin-bottom: 32px;
     border: 1px solid var(--line-soft);
@@ -727,6 +727,25 @@ function toggleExpand(docId) {
   render();
 }
 
+async function setPaid(docId, paid) {
+  try {
+    await updateDoc(doc(db, 'orders', docId), {
+      'payment.paid': paid,
+      'payment.paidAt': paid ? new Date().toISOString() : null
+    });
+  } catch (err) {
+    alert('שגיאה בעדכון התשלום: ' + err.message);
+  }
+}
+
+const PAY_PHONE = '054-2660141';
+function payMethodLabel(o) {
+  const m = o.payment && o.payment.method;
+  return m === 'bit' ? 'ביט / פייבוקס' : m === 'card' ? 'אשראי (לא נגבה באתר)' : 'מזומן בדלת';
+}
+function isPaid(o) { return !!(o.payment && o.payment.paid); }
+
+window.setPaid = setPaid;
 window.updateOrderStatus = updateOrderStatus;
 window.deleteOrderFromDb = deleteOrderFromDb;
 window.toggleExpand = toggleExpand;
@@ -741,6 +760,9 @@ function render() {
   const todayOrders = allOrders.filter(o => o.delivery && o.delivery.date === todayISO);
   const newOrders = allOrders.filter(o => o.status === 'new');
   const inProgress = allOrders.filter(o => ['confirmed', 'in_delivery'].includes(o.status));
+  const toCollect = allOrders
+    .filter(o => o.status !== 'cancelled' && !isPaid(o));
+  const toCollectSum = toCollect.reduce((s, o) => s + (o.total || 0), 0);
   const totalRevenue = allOrders
     .filter(o => o.status === 'delivered')
     .reduce((s, o) => s + (o.total || 0), 0);
@@ -760,6 +782,11 @@ function render() {
       <div class="label">להיום</div>
       <div class="value">${todayOrders.length}</div>
       <div class="sub">משלוחים מתוכננים</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">לגבייה</div>
+      <div class="value">${toCollectSum}₪</div>
+      <div class="sub">${toCollect.length} הזמנות שלא סומנו כשולמו</div>
     </div>
     <div class="stat-card">
       <div class="label">הכנסות</div>
@@ -810,7 +837,7 @@ function renderOrderCard(order) {
         <span class="date">${escapeHtml(order.delivery.dateLabel)}</span>
         ${escapeHtml(order.delivery.time)} · ${escapeHtml(order.address.city)}
       </div>
-      <div class="order-total">${order.total}₪</div>
+      <div class="order-total">${order.total}₪<div style="font-size:12px; color:${isPaid(order) ? '#67c23a' : '#e6a23c'};">${isPaid(order) ? 'שולם' : 'לא שולם'}</div></div>
       <div class="status-badge status-${order.status}">${STATUS_LABELS[order.status] || order.status}</div>
     </div>
   `;
@@ -832,6 +859,16 @@ function renderOrderCard(order) {
 
   const callPhone = (order.customer.phone || '').replace(/[^0-9]/g, '');
   const waPhone = callPhone.startsWith('0') ? '972' + callPhone.slice(1) : callPhone;
+  const payMsg = encodeURIComponent(
+    `היי ${order.customer.name || ''}, תודה על ההזמנה בקוקטייליסימו! ` +
+    `ההזמנה ${order.orderNumber || ''} אושרה. ` +
+    `לתשלום: ${order.total} ₪ בביט או בפייבוקס למספר ${PAY_PHONE}, עם מספר ההזמנה. ` +
+    `המשלוח יוצא אחרי התשלום, ובמסירה נבקש להציג תעודה מזהה (18+). תודה!`
+  );
+  const payBtns = isPaid(order)
+    ? `<button class="status-btn" onclick="event.stopPropagation(); setPaid('${order.docId}', false)">↺ בטל סימון תשלום</button>`
+    : `<a href="https://wa.me/${waPhone}?text=${payMsg}" target="_blank" class="status-btn" style="text-decoration:none; display:inline-block;" onclick="event.stopPropagation()">💸 בקשת תשלום</a>
+       <button class="status-btn" onclick="event.stopPropagation(); setPaid('${order.docId}', true)">✓ סמן כשולם</button>`;
 
   const body = `
     <div class="order-body">
@@ -853,7 +890,8 @@ function renderOrderCard(order) {
           <h4>פריטים</h4>
           <table class="items-table">${itemsRows}</table>
           <p style="margin-top: 12px;">
-            תשלום: <span class="value">${order.payment.method === 'card' ? 'אשראי' : 'מזומן בדלת'}</span>
+            תשלום: <span class="value">${payMethodLabel(order)}</span>
+            · <span style="color:${isPaid(order) ? '#67c23a' : '#e6a23c'};">${isPaid(order) ? '✓ שולם' : 'ממתין לתשלום'}</span>
           </p>
           ${order.coupon ? `
             <p style="margin-top: 8px; padding: 8px 12px; background: rgba(201, 169, 97, 0.08); border: 1px dashed #c9a961;">
@@ -880,6 +918,7 @@ function renderOrderCard(order) {
       <div class="order-actions">
         <span class="label">פעולות:</span>
         ${statusBtns}
+        ${payBtns}
         <a href="tel:${callPhone}" class="status-btn" style="text-decoration:none; display:inline-block;" onclick="event.stopPropagation()">📞 התקשר</a>
         <a href="https://wa.me/${waPhone}" target="_blank" class="status-btn" style="text-decoration:none; display:inline-block;" onclick="event.stopPropagation()">💬 וואטסאפ</a>
         <button class="status-btn danger" onclick="event.stopPropagation(); deleteOrderFromDb('${order.docId}')">🗑 מחק</button>
@@ -973,7 +1012,7 @@ document.getElementById('export-btn').addEventListener('click', () => {
     return;
   }
 
-  const headers = ['ID', 'תאריך הזמנה', 'סטטוס', 'שם', 'טלפון', 'אימייל', 'עיר', 'כתובת', 'הערות', 'תאריך אספקה', 'שעת אספקה', 'תשלום', 'פריטים', 'סה״כ'];
+  const headers = ['ID', 'תאריך הזמנה', 'סטטוס', 'שם', 'טלפון', 'אימייל', 'עיר', 'כתובת', 'הערות', 'תאריך אספקה', 'שעת אספקה', 'תשלום', 'שולם', 'פריטים', 'סה״כ'];
   const rows = allOrders.map(o => [
     o.orderNumber || '',
     o.createdAt && o.createdAt.toDate ? o.createdAt.toDate().toLocaleString('he-IL') : '',
@@ -986,7 +1025,8 @@ document.getElementById('export-btn').addEventListener('click', () => {
     o.address.notes || '',
     o.delivery.dateLabel,
     o.delivery.time,
-    o.payment.method === 'card' ? 'אשראי' : 'מזומן',
+    payMethodLabel(o),
+    isPaid(o) ? 'כן' : 'לא',
     (o.items || []).map(i => `${i.name} x${i.qty}`).join(' | '),
     o.total
   ]);
